@@ -263,6 +263,31 @@ are applied for getting the file list.
 
 This option cannot be `false` if `redirect` is `true` and `ignoreTrailingSlash` is `true`.
 
+
+#### `globPattern`
+
+Default: `undefined`
+
+An optional glob pattern used to select static files relative
+to the configured root directory.
+
+This option supports both `wildcard: true` and `wildcard: false`.
+
+For example, to serve only JavaScript and CSS files:
+
+```js
+fastify.register(require('@fastify/static'), {
+  root: path.join(__dirname, 'public'),
+  globPattern: '**/*.{js,css}'
+})
+```
+
+When using `wildcard: true`, newly created files matching the
+pattern can be served without restarting the server.
+
+When this option is omitted, the default file-serving
+behaviour is preserved.
+
 #### `globIgnore`
 
 Default: `undefined`
