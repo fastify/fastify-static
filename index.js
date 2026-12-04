@@ -46,6 +46,12 @@ async function fastifyStatic (fastify, opts) {
     opts.root = normalizeRoot(opts.root)
     checkRootPathForErrors(fastify, opts.root, suppressWarning)
   }
+  if (opts.globPattern !== undefined &&
+      typeof opts.globPattern !== 'string') {
+    throw new FST_STATIC_INVALID_OPTION_VALUE(
+      'globPattern', 'must be a string'
+    )
+  }
 
   const setHeaders = opts.setHeaders
   if (setHeaders !== undefined && typeof setHeaders !== 'function') {
@@ -191,7 +197,7 @@ async function fastifyStatic (fastify, opts) {
       for (let rootPath of roots) {
         rootPath = rootPath.split(path.win32.sep).join(path.posix.sep)
         !rootPath.endsWith('/') && (rootPath += '/')
-        const files = await glob('**/**', {
+        const files = await glob(opts.globPattern ?? '**/**', {
           cwd: rootPath, absolute: false, follow: true, nodir: true, dot: opts.serveDotFiles, ignore: opts.globIgnore
         })
 
@@ -228,6 +234,8 @@ async function fastifyStatic (fastify, opts) {
   }
 
   const allowedPath = opts.allowedPath
+
+  const globPattern = opts.globPattern
 
   /**
    * @param {import("fastify").FastifyReply} reply
@@ -372,7 +380,8 @@ async function fastifyStatic (fastify, opts) {
       return reply.callNotFound()
     }
 
-    if (allowedPath && (callerOnFile === undefined || typeof callerOnFile === 'function')) {
+    if ((allowedPath || globPattern !== undefined) &&
+    (callerOnFile === undefined || typeof callerOnFile === 'function')) {
       options.onFile = async function authorizeFinalPath (selectedPath, selectedStat) {
         let logicalPath = selectedPath
         const encodingExtension = encodingExtensionMap[encoding]
@@ -387,9 +396,21 @@ async function fastifyStatic (fastify, opts) {
         )
         if (
           finalPathname === undefined ||
-          (finalPathname !== normalizedPathname && !allowedPath(finalPathname, options.root, request))
+          (allowedPath && finalPathname !== normalizedPathname &&
+            !allowedPath(finalPathname, options.root, request))
         ) {
           throw finalPathDenied
+        }
+
+        if (globPattern !== undefined) {
+          const relativePath = getFinalPathname(logicalPath, options.root, false)
+
+          if (
+            relativePath === undefined ||
+            !path.posix.matchesGlob(relativePath, globPattern)
+          ) {
+            throw finalPathDenied
+          }
         }
 
         if (callerOnFile) {
