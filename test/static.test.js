@@ -6054,3 +6054,110 @@ test('serves files with # or ? in their names', async (t) => {
   t.assert.deepStrictEqual(literal.statusCode, 200)
   t.assert.deepStrictEqual(literal.body, 'literal')
 })
+
+for (const wildcard of [false, true]) {
+  test(`register with wildcard ${wildcard} and globPattern`, async t => {
+    t.plan(5)
+
+    const fastify = Fastify()
+
+    fastify.register(fastifyStatic, {
+      root: path.join(__dirname, '/static-filtered'),
+      wildcard,
+      globPattern: '**/*.html'
+    })
+
+    t.after(() => fastify.close())
+
+    const indexResponse = await fastify.inject({
+      method: 'GET',
+      url: '/index.html'
+    })
+
+    t.assert.strictEqual(indexResponse.statusCode, 200)
+
+    const privateResponse = await fastify.inject({
+      method: 'GET',
+      url: '/bar.private'
+    })
+
+    t.assert.strictEqual(privateResponse.statusCode, 404)
+
+    const deepResponse = await fastify.inject({
+      method: 'GET',
+      url: '/deep/path/to/baz.html'
+    })
+
+    t.assert.strictEqual(deepResponse.statusCode, 200)
+
+    const rootResponse = await fastify.inject({
+      method: 'GET',
+      url: '/'
+    })
+
+    t.assert.strictEqual(rootResponse.statusCode, 200)
+
+    const headResponse = await fastify.inject({
+      method: 'HEAD',
+      url: '/bar.private'
+    })
+
+    t.assert.strictEqual(headResponse.statusCode, 404)
+  })
+}
+
+test('globPattern supports newly added files', async t => {
+  t.plan(2)
+
+  const root = fs.mkdtempSync(
+    path.join(require('node:os').tmpdir(), 'fastify-static-')
+  )
+
+  const fastify = Fastify()
+
+  t.after(async () => {
+    await fastify.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  fastify.register(fastifyStatic, {
+    root,
+    wildcard: true,
+    globPattern: '**/*.html'
+  })
+
+  await fastify.ready()
+
+  fs.writeFileSync(path.join(root, 'new.html'), 'Hello')
+  fs.writeFileSync(path.join(root, 'new.txt'), 'Hello')
+
+  const allowed = await fastify.inject({
+    method: 'GET',
+    url: '/new.html'
+  })
+
+  const denied = await fastify.inject({
+    method: 'GET',
+    url: '/new.txt'
+  })
+
+  t.assert.strictEqual(allowed.statusCode, 200)
+  t.assert.strictEqual(denied.statusCode, 404)
+})
+
+test('globPattern must be a string', async t => {
+  t.plan(1)
+
+  const fastify = Fastify()
+
+  t.after(() => fastify.close())
+
+  fastify.register(fastifyStatic, {
+    root: path.join(__dirname, '/static-filtered'),
+    globPattern: 123
+  })
+
+  await t.assert.rejects(fastify.ready(), {
+    code: 'FST_STATIC_INVALID_OPTION_VALUE'
+  })
+})
