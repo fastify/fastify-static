@@ -1104,7 +1104,7 @@ function getRedirectUrl (url) {
 }
 
 module.exports = fp(fastifyStatic, {
-  fastify: '5.x',
+  fastify: '6.x',
   name: '@fastify/static'
 })
 module.exports.default = fastifyStatic
