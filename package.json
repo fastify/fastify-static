@@ -59,7 +59,7 @@
     }
   ],
   "dependencies": {
-    "@fastify/accept-negotiator": "^2.0.0",
+    "@fastify/accept-negotiator": "^2.1.3",
     "@fastify/error": "^4.0.0",
     "@fastify/send": "^4.2.0",
     "content-disposition": "^3.0.0",
