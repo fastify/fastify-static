@@ -279,6 +279,8 @@ Default: `(pathName, root, request) => true`
 This function filters served files. It runs for the normalized requested `pathName` and may run again when index or extension resolution selects a different final logical path. Final paths use the same leading-slash or relative style as the requested path and are relative to the `root` that selected the file. When `sendFile` is called with an absolute path and no root, `root` is `undefined` and requested and final paths remain absolute. Non-canonical forms such as `//file`, `/./file`, and `/path//file` are rejected. A root-relative filesystem alias that resolves a candidate with different letter casing is rejected before that candidate is authorized or served. Using the request object, complex path authentication is possible.
 Returning `true` from every invocation serves the file; returning `false` for either the requested or final path calls Fastify's 404 handler.
 
+`allowedPath` only decides whether a file is served. It is not applied to the entries of a directory listing produced by the `list` option: a denied file returns a `404` when requested, but its name (and, with `list.jsonFormat: 'extended'`, its metadata) still appears in the listing of a parent directory that is allowed. See the `list` option for how to filter listing entries.
+
 When using `preCompressed: true`, `.br`, `.gz`, and `.deflate` representations are authorized as their logical uncompressed path. For example, a selected compressed index is authorized as `/dir/index.html`, not `/dir/index.html.br`; see the `preCompressed` note below before using extension-based access rules.
 
 #### `index`
@@ -304,6 +306,8 @@ Default response is JSON.
 Multi-root is not supported within the `list` option.
 
 If `dotfiles` is `deny` or `ignore`, dotfiles are excluded.
+
+> ⚠ Warning: `allowedPath` is not applied to listing entries. A listing shows every entry of the directory except excluded dotfiles, including files that `allowedPath` denies. To hide entries, filter them in both `list.render` and `list.renderJson`, since clients can pick either format with the `format` URL parameter, or do not enable `list` for directories whose entry names are sensitive.
 
 Example:
 
