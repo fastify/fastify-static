@@ -6054,3 +6054,97 @@ test('serves files with # or ? in their names', async (t) => {
   t.assert.deepStrictEqual(literal.statusCode, 200)
   t.assert.deepStrictEqual(literal.body, 'literal')
 })
+
+test('allowedPath rejects index files spelled differently on a native case-insensitive filesystem', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fastify-static-index-spelling-'))
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+  const root = path.join(tmp, 'root')
+  const emptyRoot = path.join(tmp, 'empty')
+  fs.mkdirSync(path.join(root, 'dir'), { recursive: true })
+  fs.mkdirSync(emptyRoot)
+  fs.writeFileSync(path.join(root, 'dir', 'INDEX.HTML'), 'index')
+  fs.writeFileSync(path.join(root, 'dir', 'INDEX.HTML.gz'), 'index-gz')
+
+  if (!fs.existsSync(path.join(root, 'dir', 'index.html'))) {
+    t.skip('requires a native case-insensitive filesystem')
+    return
+  }
+
+  const allowedPath = (pathname) => !pathname.endsWith('dir/INDEX.HTML')
+  const cases = [
+    { name: 'directory', options: { root }, url: '/dir/' },
+    { name: 'directory without a trailing slash', options: { root, redirect: false }, url: '/dir' },
+    { name: 'pre-compressed index', options: { root, preCompressed: true }, url: '/dir/' },
+    { name: 'fallback root', options: { root: [emptyRoot, root] }, url: '/dir/' },
+    { name: 'sendFile', options: { root, serve: false }, url: '/send' },
+    { name: 'relative sendFile', options: { root, serve: false }, url: '/send-relative' }
+  ]
+
+  for (const { name, options, url } of cases) {
+    await t.test(name, async (t) => {
+      const fastify = Fastify()
+      t.after(() => fastify.close())
+      fastify.register(fastifyStatic, { ...options, allowedPath })
+      fastify.get('/send', (_request, reply) => reply.sendFile('/dir/'))
+      fastify.get('/send-relative', (_request, reply) => reply.sendFile('dir/'))
+
+      const response = await fastify.inject({ url, headers: { 'accept-encoding': 'gzip' } })
+      t.assert.deepStrictEqual(response.statusCode, 403)
+      t.assert.deepStrictEqual(response.json().code, 'FST_STATIC_FORBIDDEN_PATH')
+    })
+  }
+
+  await t.test('still serves the index without allowedPath', async (t) => {
+    const fastify = Fastify()
+    t.after(() => fastify.close())
+    fastify.register(fastifyStatic, { root })
+
+    const response = await fastify.inject('/dir/')
+    t.assert.deepStrictEqual(response.statusCode, 200)
+    t.assert.deepStrictEqual(response.body, 'index')
+  })
+})
+
+test('allowedPath verifies the spelling of the selected index file', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fastify-static-emulated-index-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const dir = path.join(root, 'dir')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'index.html'), 'index')
+
+  const cases = [
+    { name: 'exact spelling', readDir: async () => ['index.html'], statusCode: 200, calls: ['/dir/', '/dir/index.html'] },
+    { name: 'different spelling', readDir: async () => ['INDEX.HTML'], statusCode: 403, calls: ['/dir/'] },
+    {
+      name: 'unreadable directory',
+      readDir: async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }) },
+      statusCode: 403,
+      calls: ['/dir/']
+    }
+  ]
+
+  for (const { name, readDir, statusCode, calls } of cases) {
+    await t.test(name, async (t) => {
+      const plugin = proxyquire('../', {
+        'node:fs/promises': {
+          stat: fs.promises.stat,
+          readdir: candidate => candidate === dir ? readDir() : fs.promises.readdir(candidate)
+        }
+      })
+      const seen = []
+      const fastify = Fastify()
+      t.after(() => fastify.close())
+      fastify.register(plugin, {
+        root,
+        allowedPath (pathname) {
+          seen.push(pathname)
+          return true
+        }
+      })
+
+      const response = await fastify.inject('/dir/')
+      t.assert.deepStrictEqual(response.statusCode, statusCode)
+      t.assert.deepStrictEqual(seen, calls)
+    })
+  }
+})

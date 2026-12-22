@@ -385,11 +385,21 @@ async function fastifyStatic (fastify, opts) {
           options.root,
           normalizedPathname.startsWith('/')
         )
-        if (
-          finalPathname === undefined ||
-          (finalPathname !== normalizedPathname && !allowedPath(finalPathname, options.root, request))
-        ) {
+        if (finalPathname === undefined) {
           throw finalPathDenied
+        }
+
+        if (finalPathname !== normalizedPathname) {
+          // @fastify/send reports an index file with its configured spelling,
+          // which can differ from the one on disk when lookups fold case.
+          const { status } = await getPathSpellingStatus(finalPathname, options.root)
+          if (status === 'alias' || status === 'unverifiable') {
+            throw forbiddenPathError()
+          }
+
+          if (!allowedPath(finalPathname, options.root, request)) {
+            throw finalPathDenied
+          }
         }
 
         if (callerOnFile) {
