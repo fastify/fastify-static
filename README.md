@@ -66,6 +66,10 @@ fastify.listen({ port: 3000 }, (err, address) => {
 
 With the default `wildcard: true` routing, request paths that resolve under the static root must use the filesystem's exact letter casing. On a case-insensitive filesystem, differently cased aliases are rejected with a `403` response, even when `allowedPath` is not configured. This prevents case-sensitive Fastify routes and the filesystem from resolving the same file under different path spellings.
 
+### Protecting index files
+
+A route defined for a file URL, such as `/dir/index.html`, does not cover the URLs of its directory. With the default `index` option, `/dir/` serves the same file through the static route, and so does `/dir` unless `redirect` is enabled. To restrict access to an index file, protect the directory URLs as well, for example by adding a hook in the [encapsulated context](https://fastify.dev/docs/latest/Reference/Encapsulation/) where the plugin is registered, or use [`allowedPath`](#allowedpath), which is also called with the path of the selected index file.
+
 ### Multiple prefixed roots
 
 ```js
