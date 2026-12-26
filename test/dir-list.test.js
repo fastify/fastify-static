@@ -226,6 +226,23 @@ test('dir list, custom options with empty array index', async t => {
   })
 })
 
+test('dir list with preCompressed option', async t => {
+  t.plan(2)
+
+  const options = {
+    root: path.join(__dirname, '/static-pre-compressed/dir'),
+    index: false,
+    preCompressed: true,
+    list: true
+  }
+
+  await helper.arrange(t, options, async (url) => {
+    const response = await fetch(url, { headers: { 'accept-encoding': 'gzip, deflate, br' } })
+    t.assert.deepStrictEqual(response.status, 200)
+    t.assert.deepStrictEqual(await response.json(), { dirs: [], files: ['index.html', 'index.html.br'] })
+  })
+})
+
 test('dir list blocks path traversal when index is false', async t => {
   t.plan(2)
 
