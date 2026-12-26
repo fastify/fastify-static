@@ -336,11 +336,15 @@ async function fastifyStatic (fastify, opts) {
 
       if (encoding) {
         if (pathname.endsWith('/')) {
-          pathname = findIndexFile(pathname, options.root, options.index)
-          if (!pathname) {
-            return reply.callNotFound()
+          const indexFile = findIndexFile(pathname, options.root, options.index)
+          if (indexFile) {
+            pathname = indexFile
+            pathnameForSend = pathnameForSend + pathname + encodingExtensionMap[encoding]
+          } else {
+            // no index file to serve compressed in this root, handle the
+            // directory as an uncompressed request
+            encoding = undefined
           }
-          pathnameForSend = pathnameForSend + pathname + encodingExtensionMap[encoding]
         } else {
           pathnameForSend = pathname + encodingExtensionMap[encoding]
         }
