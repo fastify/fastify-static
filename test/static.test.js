@@ -6054,3 +6054,57 @@ test('serves files with # or ? in their names', async (t) => {
   t.assert.deepStrictEqual(literal.statusCode, 200)
   t.assert.deepStrictEqual(literal.body, 'literal')
 })
+
+test('does not serve symlinks that escape the root, hide dotfiles, or bypass allowedPath', async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'fastify-static-symlink-'))
+  const root = path.join(base, 'root')
+  const outside = path.join(base, 'outside')
+  const privateDir = path.join(root, 'private')
+  fs.mkdirSync(root)
+  fs.mkdirSync(outside)
+  fs.mkdirSync(privateDir)
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside')
+  const hiddenDir = path.join(root, '.hidden')
+  fs.mkdirSync(hiddenDir)
+  fs.writeFileSync(path.join(hiddenDir, 'secret.txt'), 'hidden')
+  fs.writeFileSync(path.join(root, 'ok.txt'), 'ok')
+  fs.writeFileSync(path.join(privateDir, 'secret.txt'), 'private')
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+  fs.symlinkSync(outside, path.join(root, 'link'), linkType)
+  fs.symlinkSync(privateDir, path.join(root, 'alias'), linkType)
+  fs.symlinkSync(hiddenDir, path.join(root, 'hidden-alias'), linkType)
+
+  const fastify = Fastify()
+  t.after(() => fastify.close())
+  fastify.register(fastifyStatic, {
+    root,
+    prefix: '/public',
+    dotfiles: 'ignore',
+    allowedPath: (pathname) => !pathname.startsWith('/private')
+  })
+
+  const ok = await fastify.inject('/public/ok.txt')
+  t.assert.strictEqual(ok.statusCode, 200)
+  t.assert.strictEqual(ok.body, 'ok')
+
+  const escaped = await fastify.inject('/public/link/secret.txt')
+  t.assert.strictEqual(escaped.statusCode, 403)
+
+  const alias = await fastify.inject('/public/alias/secret.txt')
+  t.assert.strictEqual(alias.statusCode, 404)
+
+  const hiddenIgnored = await fastify.inject('/public/hidden-alias/secret.txt')
+  t.assert.strictEqual(hiddenIgnored.statusCode, 404)
+
+  const denyFastify = Fastify()
+  t.after(() => denyFastify.close())
+  denyFastify.register(fastifyStatic, {
+    root,
+    prefix: '/public',
+    dotfiles: 'deny'
+  })
+  const hiddenDenied = await denyFastify.inject('/public/hidden-alias/secret.txt')
+  t.assert.strictEqual(hiddenDenied.statusCode, 403)
+})
