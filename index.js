@@ -3,7 +3,7 @@
 const path = require('node:path')
 const { fileURLToPath } = require('node:url')
 const { statSync } = require('node:fs')
-const { readdir, stat } = require('node:fs/promises')
+const { readdir, stat, realpath } = require('node:fs/promises')
 const { basename } = require('node:path')
 const { glob } = require('glob')
 const fp = require('fastify-plugin')
@@ -394,6 +394,46 @@ async function fastifyStatic (fastify, opts) {
 
         if (callerOnFile) {
           await callerOnFile(selectedPath, selectedStat)
+        }
+      }
+    }
+
+    // Resolve symlinks before making policy/serve decisions. The lexical
+    // checks above only see the requested path, so a symlink inside the root
+    // could otherwise point outside it, hide a dotfile name, or bypass an
+    // allowedPath rule written against the real target.
+    if (typeof options.root === 'string' && pathnameForSend.startsWith('/')) {
+      let realRoot, realCandidate
+      try {
+        realRoot = await realpath(options.root)
+        realCandidate = await realpath(path.join(options.root, pathnameForSend))
+      } catch {
+        // Missing candidate: let @fastify/send produce its normal 404.
+      }
+      if (realRoot && realCandidate) {
+        const rel = path.relative(realRoot, realCandidate)
+        if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+          return reply.send(forbiddenPathError())
+        }
+        const resolvedPathname = '/' + rel.split(path.sep).join('/')
+        const lexicalRelative = path.relative(
+          path.resolve(options.root),
+          path.resolve(path.join(options.root, pathnameForSend))
+        )
+        const lexicalPathname = '/' + lexicalRelative.split(path.sep).join('/')
+        // Apply the policy to the real target only when a symlink changed the
+        // path. Ordinary requests (including precompressed extension lookups)
+        // were already authorized against the requested path above.
+        if (resolvedPathname !== lexicalPathname) {
+          if (options.dotfiles !== 'allow' && containsDotFile(resolvedPathname)) {
+            if (options.dotfiles === 'deny') {
+              return reply.send(forbiddenPathError())
+            }
+            return reply.callNotFound()
+          }
+          if (allowedPath && !allowedPath(resolvedPathname, options.root, request)) {
+            return reply.callNotFound()
+          }
         }
       }
     }
