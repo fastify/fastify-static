@@ -22,6 +22,8 @@ const {
 
 const endForwardSlashRegex = /\/$/u
 const asteriskRegex = /\*/gu
+const xGzipRegex = /x-gzip/gu
+const gzipTokenRegex = /(?:^|,)[ \t]*gzip[ \t]*(?:[;,]|$)/u
 const dotDotSegmentRegex = /(?:^|[\\/])\.\.(?:[\\/]|$)/u
 const leadingDotDotSegmentRegex = /^\/?\.\.(?:[\\/]|$)/u
 const encodedHashOrQuestionMarkRegex = /%(?:23|3f)/giu
@@ -876,8 +878,15 @@ function findIndexFile (pathname, root, indexFiles = ['index.html']) {
 function getEncodingHeader (headers, checked) {
   if (!('accept-encoding' in headers)) return
 
-  // consider the no-preference token as gzip for downstream compat
-  const header = headers['accept-encoding'].toLowerCase().replace(asteriskRegex, 'gzip')
+  // x-gzip is an alias of gzip (RFC 9110 8.4.1.3)
+  let header = headers['accept-encoding'].toLowerCase().replace(xGzipRegex, 'gzip')
+
+  // consider the no-preference token as gzip for downstream compat, unless
+  // gzip is listed: `*` only covers the codings that are not listed
+  // (RFC 9110 12.5.3), so leave it to the negotiator
+  if (!gzipTokenRegex.test(header)) {
+    header = header.replace(asteriskRegex, 'gzip')
+  }
 
   return encodingNegotiator.negotiate(
     header,
